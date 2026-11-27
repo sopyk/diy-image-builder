@@ -36,7 +36,9 @@ jobs:
           
           # 检查本仓库是否已有同名镜像(tag),有则跳过
           # 用 GHCR package API 判断
-          PACKAGE_NAME=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          # 注意: 镜像推送路径是 ghcr.io/<repo>/openmaic, 比仓库名多一层 /openmaic;
+          #       查重必须用同一路径, 否则永远 404 导致每天误判为新版本重复构建.
+          PACKAGE_NAME=$(echo "${{ github.repository }}/openmaic" | tr '[:upper:]' '[:lower:]')
           HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
             -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
             "https://ghcr.io/v2/$PACKAGE_NAME/manifests/$LATEST_RELEASE")
