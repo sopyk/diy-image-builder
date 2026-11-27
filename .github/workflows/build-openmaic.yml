@@ -24,10 +24,17 @@ jobs:
         id: check
         run: |
           # 获取上游最新正式 release（排除 pre-release）
-          LATEST_RELEASE=$(curl -s "https://api.github.com/repos/$UPSTREAM_REPO/releases/latest" | jq -r '.tag_name')
+          # 带重试: GitHub API 匿名限流时返回体没有 tag_name, 等一会儿重试
+          LATEST_RELEASE=""
+          for i in 1 2 3; do
+            LATEST_RELEASE=$(curl -s "https://api.github.com/repos/$UPSTREAM_REPO/releases/latest" | jq -r '.tag_name // empty')
+            if [ -n "$LATEST_RELEASE" ]; then break; fi
+            echo "No latest release on attempt $i, retrying in 20s..."
+            sleep 20
+          done
           
-          if [ -z "$LATEST_RELEASE" ] || [ "$LATEST_RELEASE" = "null" ]; then
-            echo "No latest release found"
+          if [ -z "$LATEST_RELEASE" ]; then
+            echo "No latest release found after retries"
             exit 1
           fi
           
@@ -35,14 +42,17 @@ jobs:
           echo "latest_tag=$LATEST_RELEASE" >> $GITHUB_OUTPUT
           
           # 检查本仓库是否已有同名镜像(tag),有则跳过
-          # 用 GHCR package API 判断
           # 注意: 镜像推送路径是 ghcr.io/<repo>/openmaic, 比仓库名多一层 /openmaic;
           #       查重必须用同一路径, 否则永远 404 导致每天误判为新版本重复构建.
           PACKAGE_NAME=$(echo "${{ github.repository }}/openmaic" | tr '[:upper:]' '[:lower:]')
+          # GHCR manifest 查询必须带 OCI index Accept 头, 否则即使 tag 存在也返回 404.
+          # 用匿名 pull token 即可查 public 包; GITHUB_TOKEN 作为 bearer 查 manifest 反而可能非 200.
+          GHCR_TOKEN=$(curl -s "https://ghcr.io/token?scope=repository:$PACKAGE_NAME:pull&service=ghcr.io" | jq -r '.token // empty')
           HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
-            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Authorization: Bearer $GHCR_TOKEN" \
             -H "Accept: application/vnd.oci.image.index.v1+json" \
             "https://ghcr.io/v2/$PACKAGE_NAME/manifests/$LATEST_RELEASE")
+          echo "GHCR check: $PACKAGE_NAME:$LATEST_RELEASE -> HTTP $HTTP_CODE"
           
           if [ "$HTTP_CODE" = "200" ]; then
             echo "Image tag $LATEST_RELEASE already exists in GHCR, no action needed"
