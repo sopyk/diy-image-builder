@@ -41,6 +41,7 @@ jobs:
           PACKAGE_NAME=$(echo "${{ github.repository }}/openmaic" | tr '[:upper:]' '[:lower:]')
           HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
             -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.oci.image.index.v1+json" \
             "https://ghcr.io/v2/$PACKAGE_NAME/manifests/$LATEST_RELEASE")
           
           if [ "$HTTP_CODE" = "200" ]; then
